@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.1
+- Detect Overpass overload responses (HTML pages, HTTP 429/504, JSON with a runtime error remark) instead of treating them as empty results
+- Retry failed plant categories every hour instead of waiting 30 days; empty categories from older versions are retried too
+- Use more Overpass mirrors and back off between attempts
+- The map reloads plant locations as soon as new ones are available
+
 ## 0.2.0
 - Add a custom AppArmor profile, raising the security rating to 8
 - Wind particles fade out softly around Germany; no visible edge of the wind field or the base map any more

@@ -41,7 +41,7 @@
   const cv = { base: $("base"), plants: $("plants"), wind: $("wind"), fx: $("fx") };
   const ctx = Object.fromEntries(Object.entries(cv).map(([k, c]) => [k, c.getContext("2d")]));
 
-  let geo = null, plants = null, state = null;
+  let geo = null, plants = null, state = null, plantsVersion = null;
   let W = 0, H = 0, DPR = 1, proj = null, FS = 1;
   let plantLayers = {};       // key -> {crisp, glow, pts}
   let particles = [];
@@ -481,9 +481,12 @@
     try {
       state = await getJSON("api/state");
       renderPanels();
-      if (!plants || !plants.fetched_at) {
+      // reload plant locations whenever the backend has (re)loaded them
+      if (state.plants_version && state.plants_version !== plantsVersion) {
         const pl = await getJSON("api/plants");
-        if (pl.fetched_at) { plants = pl; buildPlantLayers(); }
+        plantsVersion = state.plants_version;
+        plants = pl;
+        buildPlantLayers();
       }
     } catch (e) {
       $("stamp").textContent = "⚠ Keine Verbindung zum Add-on-Backend";

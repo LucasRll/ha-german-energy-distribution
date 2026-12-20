@@ -167,7 +167,7 @@ class App:
                 _LOG.info("Refreshing power plant locations from OpenStreetMap …")
                 assert self.session
                 await self.plants.refresh(self.session)
-            await asyncio.sleep(6 * 3600)
+            await asyncio.sleep(15 * 60)
 
     # ------------------------------------------------------- HA sensor output
     async def publish_sensors(self):
@@ -218,6 +218,8 @@ class App:
         if not self.opts.get("wind_layer"):
             s["wind"] = None
         s["server_time"] = int(time.time())
+        pdata = self.plants.data or {}
+        s["plants_version"] = pdata.get("attempted_at", pdata.get("fetched_at"))
         return web.json_response(s, headers={"Cache-Control": "no-store"})
 
     async def handle_plants(self, _req):

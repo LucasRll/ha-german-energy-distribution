@@ -5,7 +5,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parents[1] / "energiewende_map" / "app"))
 import sources  # noqa: E402
-from plants import parse_overpass  # noqa: E402
+from plants import OverpassError, PlantStore, check_response, parse_overpass  # noqa: E402
 
 FX = Path(__file__).parent / "fixtures"
 load = lambda n: json.loads((FX / f"{n}.json").read_text())  # noqa: E731
@@ -46,6 +46,28 @@ def test_overpass():
                        {"type": "way", "center": {"lat": 51.0, "lon": 9.0}},
                        {"type": "node", "lat": 52.0, "lon": 10.0}]}
     assert parse_overpass(js) == [[10.0, 52.0], [9.0, 51.0]]
+
+
+def test_overpass_errors_are_detected():
+    for status, text in [(200, "<html>too busy</html>"), (429, "rate_limited"),
+                         (200, '{"elements":[],"remark":"runtime error: Query timed out"}')]:
+        try:
+            check_response(status, text)
+        except OverpassError:
+            continue
+        raise AssertionError(text)
+    assert check_response(200, '{"elements":[]}') == {"elements": []}
+
+
+def test_empty_categories_are_retried(tmp_path=None):
+    import tempfile
+    import time
+    d = Path(tmp_path or tempfile.mkdtemp())
+    (d / "plants.json").write_text(json.dumps({"fetched_at": time.time() - 7200, "groups": {
+        "wind_onshore": [], "wind_offshore": [[7.0, 54.0]]}}))
+    store = PlantStore(d / "plants.json", 30)
+    assert "wind_onshore" in store.missing and "wind_offshore" not in store.missing
+    assert store.is_stale()  # older than 1 h and incomplete
 
 
 if __name__ == "__main__":
