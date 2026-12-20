@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.3.2
+- Plant dots of little-used energy sources now nearly disappear: visibility scales with the current utilisation of installed capacity (about 55 % = full brightness) and changes smoothly when new data arrives
+
 ## 0.3.1
 - Fix flickering map: plant glints now fade in and out softly over about 2 s instead of flashing for a single frame; at most 6 at a time and none with reduced motion enabled
 

@@ -190,8 +190,9 @@
     }
   }
 
+  const shownCf = {};
   function capacityFactor(key) {
-    if (!state || !state.power) return 0.4;
+    if (!state || !state.power) return 0.3;
     const gen = state.power.groups_gw[key] || 0;
     const inst = (state.installed_gw || {})[key] || 1;
     return Math.max(0, Math.min(1, gen / inst));
@@ -209,13 +210,21 @@
     GROUPS.forEach((g, i) => {
       const L = plantLayers[g.key];
       if (!L) return;
-      const cf = capacityFactor(g.key);
-      // brightness follows how much of the installed capacity is producing
-      const pulse = 0.88 + 0.12 * Math.sin(t / 900 + i * 1.7);
-      const a = (0.14 + 0.86 * Math.pow(cf, 0.7)) * pulse;
+      // Visibility follows how much of the installed capacity is producing
+      // right now: idle categories (e.g. solar at night) almost disappear.
+      // The value eases towards new data instead of jumping.
+      const target = capacityFactor(g.key);
+      const cur = shownCf[g.key] ?? target;
+      const cf = cur + (target - cur) * 0.06;
+      shownCf[g.key] = cf;
+      const pulse = 0.92 + 0.08 * Math.sin(t / 900 + i * 1.7);
+      // ~55 % of installed capacity is about the practical maximum -> full brightness
+      const a = Math.pow(Math.min(1, cf / 0.55), 0.85) * pulse;
+      const crisp = 0.04 + 0.96 * a;
+      if (crisp < 0.02) return;
       c.globalAlpha = Math.min(1, a * 1.1);
       c.drawImage(L.glow, 0, 0);
-      c.globalAlpha = Math.min(1, 0.3 + 0.8 * a);
+      c.globalAlpha = Math.min(1, crisp);
       c.drawImage(L.crisp, 0, 0);
     });
     c.globalAlpha = 1;

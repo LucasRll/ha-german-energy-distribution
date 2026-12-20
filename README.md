@@ -19,7 +19,7 @@ A live, animated map of Germany's electricity system, running as a Home Assistan
 - **Day-ahead price** for today and tomorrow, including the cheapest hour
 - **Grid frequency** and an **estimated CO₂ intensity** of the current mix
 - **Wind flow** as animated particles over Germany
-- **Power plants and wind turbines** as glowing dots – their brightness follows the current output of their category relative to installed capacity
+- **Power plants and wind turbines** as glowing dots – their visibility follows how much of the installed capacity of their category is producing right now, so idle sources (e.g. solar at night) almost disappear
 - **Zoom and pan**: mouse wheel, double click, pinch on touch screens, drag to pan, or the +/−/reset buttons in the bottom right corner
 - **Screenshot export**: the camera button saves the current view, including the panels and a timestamp, as a PNG (download, or share on mobile)
 - **Home Assistant sensors** for the key figures (optional)
