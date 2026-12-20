@@ -27,6 +27,10 @@ The UI is in German.
 
 To put the map on a dashboard or wall tablet, set a host port for `8099/tcp` in the app's network settings and use a *Webpage* card with `http://<home-assistant-ip>:<port>/`.
 
+## Security
+
+The app runs behind ingress and ships its own AppArmor profile (`apparmor.txt`), which gives it the highest security rating of 8. It uses the Home Assistant API only to publish its sensors and needs no host network or privileged capabilities.
+
 ## Sensors
 
 With `publish_sensors` enabled the app creates (refreshed every 15 minutes):
