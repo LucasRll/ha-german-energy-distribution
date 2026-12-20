@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.3.3
+- The sidebar entry is now visible to all Home Assistant users, not only admins (`panel_admin: false`)
+
 ## 0.3.2
 - Plant dots of little-used energy sources now nearly disappear: visibility scales with the current utilisation of installed capacity (about 55 % = full brightness) and changes smoothly when new data arrives
 
