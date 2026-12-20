@@ -222,47 +222,56 @@
     return [bil(w.u), bil(w.v)];
   }
 
+  const TRAIL = 10; // positions kept per particle
+
   function spawn(p) {
-    const w = state.wind;
     const lon = DE_BOX.lon0 - 1.2 + Math.random() * (DE_BOX.lon1 - DE_BOX.lon0 + 2.4);
     const lat = DE_BOX.lat0 - 1 + Math.random() * (DE_BOX.lat1 - DE_BOX.lat0 + 2);
-    [p.x, p.y] = proj.p(lon, lat);
+    const [x, y] = proj.p(lon, lat);
+    p.trail = [x, y];
     p.age = 0;
-    p.life = 50 + Math.random() * 90;
+    p.life = 60 + Math.random() * 90;
     return p;
   }
 
+  // The wind layer is cleared completely every frame and each particle draws
+  // its own short trail. Fading old frames instead would leave a faint
+  // residue (8-bit alpha never reaches 0) that shows up as a bright box.
   function drawWind() {
     const c = ctx.wind;
-    c.globalCompositeOperation = "destination-in";
-    c.fillStyle = "rgba(0,0,0,0.9)";
-    c.fillRect(0, 0, W, H);
-    c.globalCompositeOperation = "source-over";
+    c.clearRect(0, 0, W, H);
     if (!state || !state.wind) return;
+    const w = state.wind;
     const [bx0, by1] = proj.p(DE_BOX.lon0 - 1.2, DE_BOX.lat0 - 1);
     const [bx1, by0] = proj.p(DE_BOX.lon1 + 1.2, DE_BOX.lat1 + 1);
     const target = Math.round(((bx1 - bx0) * (by1 - by0)) / (DPR * DPR) / 220);
     while (particles.length < target) particles.push(spawn({}));
     particles.length = Math.min(particles.length, target);
     const k = 0.18 * DPR;
-    const w = state.wind;
     const LEVELS = 6;
     const buckets = Array.from({ length: LEVELS }, () => []);
     for (const p of particles) {
-      const [lon, lat] = proj.inv(p.x, p.y);
+      const n = p.trail.length;
+      const x = p.trail[n - 2], y = p.trail[n - 1];
+      const [lon, lat] = proj.inv(x, y);
       const uv = windAt(lon, lat);
       if (!uv || ++p.age > p.life) { spawn(p); continue; }
-      const nx = p.x + uv[0] * k, ny = p.y - uv[1] * k;
-      const f = Math.min(windFade(lon, lat, w), Math.min(p.age, p.life - p.age) / 12);
-      if (f > 0.02) buckets[Math.min(LEVELS - 1, Math.floor(f * LEVELS))].push(p.x, p.y, nx, ny);
-      p.x = nx; p.y = ny;
+      p.trail.push(x + uv[0] * k, y - uv[1] * k);
+      if (p.trail.length > TRAIL * 2) p.trail.splice(0, 2);
+      const f = Math.min(windFade(lon, lat, w), Math.min(p.age, p.life - p.age) / 15);
+      if (f > 0.02 && p.trail.length >= 4) buckets[Math.min(LEVELS - 1, Math.floor(f * LEVELS))].push(p.trail);
     }
     c.lineWidth = 0.9 * DPR;
-    buckets.forEach((seg, i) => {
-      if (!seg.length) return;
+    c.lineCap = "round";
+    c.lineJoin = "round";
+    buckets.forEach((trails, i) => {
+      if (!trails.length) return;
       c.beginPath();
-      for (let j = 0; j < seg.length; j += 4) { c.moveTo(seg[j], seg[j + 1]); c.lineTo(seg[j + 2], seg[j + 3]); }
-      c.strokeStyle = `rgba(220,230,255,${(0.32 * (i + 0.5)) / LEVELS})`;
+      for (const t of trails) {
+        c.moveTo(t[0], t[1]);
+        for (let j = 2; j < t.length; j += 2) c.lineTo(t[j], t[j + 1]);
+      }
+      c.strokeStyle = `rgba(220,230,255,${(0.3 * (i + 0.5)) / LEVELS})`;
       c.stroke();
     });
   }

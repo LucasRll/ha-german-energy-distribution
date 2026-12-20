@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.2.2
+- Fix a bright box building up behind the wind layer: trails are now drawn per particle and the layer is cleared every frame
+
 ## 0.2.1
 - Detect Overpass overload responses (HTML pages, HTTP 429/504, JSON with a runtime error remark) instead of treating them as empty results
 - Retry failed plant categories every hour instead of waiting 30 days; empty categories from older versions are retried too
