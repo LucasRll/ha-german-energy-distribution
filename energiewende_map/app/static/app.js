@@ -291,21 +291,25 @@
       const mag = Math.abs(v || 0);
       const active = v != null && mag >= 0.05;
       if (active) {
-        const w = (1.2 + Math.min(mag, 6) * 1.1) * DPR;
+        // line thickness shows the amount (≈ 1.8 px per GW, capped at 8 GW)
+        const w = (1 + Math.min(mag, 8) * 1.8) * DPR;
         c.lineCap = "round";
         c.setLineDash([]);
-        c.strokeStyle = "rgba(255,255,255,0.10)";
-        c.lineWidth = w + 8 * DPR;
-        c.beginPath(); c.moveTo(...A); c.lineTo(...B); c.stroke();
-        c.strokeStyle = "rgba(255,255,255,0.35)";
+        c.beginPath(); c.moveTo(...A); c.lineTo(...B);
+        c.strokeStyle = "rgba(255,255,255,0.08)";
+        c.lineWidth = w + 6 * DPR;
+        c.stroke();
+        c.strokeStyle = "rgba(255,255,255,0.4)";
         c.lineWidth = w;
         c.stroke();
-        // moving dashes: export = away from Germany, import = towards Germany
+        // slow, constant flow: export = away from Germany, import = towards it
         const dir = v < 0 ? 1 : -1;
-        c.setLineDash([3 * DPR, 9 * DPR]);
-        c.lineDashOffset = -dir * ((t / 1000) * (18 + mag * 6) * DPR);
-        c.strokeStyle = "rgba(255,255,255,0.95)";
-        c.lineWidth = Math.max(1.5 * DPR, w * 0.7);
+        const dash = Math.max(3 * DPR, w * 0.6);
+        c.setLineDash([dash, dash * 2.2]);
+        c.lineDashOffset = -dir * (t / 1000) * 7 * DPR;
+        c.strokeStyle = "rgba(255,255,255,0.9)";
+        c.lineWidth = w * 0.55;
+        c.lineCap = "butt";
         c.stroke();
         c.setLineDash([]);
       } else {
