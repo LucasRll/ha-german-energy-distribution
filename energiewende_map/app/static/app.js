@@ -223,25 +223,45 @@
     c.setTransform(1, 0, 0, 1, 0, 0);
   }
 
-  function sparkle(c) {
-    // a few random plants flash briefly, more often when they produce more
-    for (const g of GROUPS) {
-      const L = plantLayers[g.key];
-      if (!L) continue;
-      const n = Math.round(capacityFactor(g.key) * Math.min(6, L.pts.length / 300));
-      for (let i = 0; i < n; i++) {
-        if (Math.random() > 0.5) continue;
+  // A few plants light up softly now and then. Each glint fades in and out
+  // over ~2 s; categories that currently produce more glint more often.
+  const glints = [];
+  const MAX_GLINTS = 6, GLINT_MS = 2200;
+  const reducedMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  let lastGlint = 0;
+
+  function sparkle(c, t) {
+    if (reducedMotion) return;
+    // spawn about one glint per 0.6 s, category weighted by output
+    if (glints.length < MAX_GLINTS && t - lastGlint > 600) {
+      lastGlint = t;
+      const weights = GROUPS.map((g) => (plantLayers[g.key] ? capacityFactor(g.key) : 0));
+      const total = weights.reduce((x, y) => x + y, 0);
+      if (total > 0) {
+        let r = Math.random() * total, i = 0;
+        while (r > weights[i]) r -= weights[i++];
+        const L = plantLayers[GROUPS[i].key];
         const [px, py] = L.pts[(Math.random() * L.pts.length) | 0];
-        const k = view.z / renderedView.z;
-        const x = px * k + view.tx - renderedView.tx * k, y = py * k + view.ty - renderedView.ty * k;
-        if (x < 0 || y < 0 || x > W || y > H) continue;
-        const grd = c.createRadialGradient(x, y, 0, x, y, 7 * DPR);
-        grd.addColorStop(0, "rgba(255,255,255,0.9)");
-        grd.addColorStop(0.3, g.color + "aa");
-        grd.addColorStop(1, g.color + "00");
-        c.fillStyle = grd;
-        c.fillRect(x - 7 * DPR, y - 7 * DPR, 14 * DPR, 14 * DPR);
+        // store in base-map coordinates so glints follow zoom and pan
+        const k = renderedView.z;
+        glints.push({ bx: (px - renderedView.tx) / k, by: (py - renderedView.ty) / k,
+          color: GROUPS[i].color, born: t });
       }
+    }
+    for (let i = glints.length - 1; i >= 0; i--) {
+      const gl = glints[i];
+      const age = (t - gl.born) / GLINT_MS;
+      if (age >= 1) { glints.splice(i, 1); continue; }
+      const a = Math.sin(Math.PI * age); // smooth in and out
+      const x = gl.bx * view.z + view.tx, y = gl.by * view.z + view.ty;
+      if (x < -20 || y < -20 || x > W + 20 || y > H + 20) continue;
+      const R = 6 * DPR;
+      const grd = c.createRadialGradient(x, y, 0, x, y, R);
+      grd.addColorStop(0, `rgba(255,255,255,${0.75 * a})`);
+      grd.addColorStop(0.35, gl.color + Math.round(160 * a).toString(16).padStart(2, "0"));
+      grd.addColorStop(1, gl.color + "00");
+      c.fillStyle = grd;
+      c.fillRect(x - R, y - R, 2 * R, 2 * R);
     }
   }
 
@@ -388,7 +408,7 @@
     drawWind();
     const c = ctx.fx;
     c.clearRect(0, 0, W, H);
-    sparkle(c);
+    sparkle(c, t);
     drawFlows(c, t);
     drawCities(c);
     requestAnimationFrame(frame);

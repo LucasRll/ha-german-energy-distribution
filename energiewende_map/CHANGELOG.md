@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.3.1
+- Fix flickering map: plant glints now fade in and out softly over about 2 s instead of flashing for a single frame; at most 6 at a time and none with reduced motion enabled
+
 ## 0.3.0
 - Zoom and pan the map: mouse wheel, drag, double click, pinch on touch screens and +/−/reset buttons
 - Screenshot button: exports the current view incl. panels and timestamp as PNG (download, or share on mobile)
