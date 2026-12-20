@@ -2,6 +2,7 @@
 
 ## 0.3.0
 - Zoom and pan the map: mouse wheel, drag, double click, pinch on touch screens and +/−/reset buttons
+- Screenshot button: exports the current view incl. panels and timestamp as PNG (download, or share on mobile)
 
 ## 0.2.2
 - Fix a bright box building up behind the wind layer: trails are now drawn per particle and the layer is cleared every frame

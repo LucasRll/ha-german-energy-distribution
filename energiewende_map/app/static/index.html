@@ -41,12 +41,26 @@
     <button id="zreset" title="Ganz Deutschland zeigen" aria-label="Ansicht zurücksetzen">
       <svg viewBox="0 0 24 24" width="16" height="16"><path d="M4 9V4h5M20 15v5h-5M4 4l6 6M20 20l-6-6M15 4h5v5M9 20H4v-5M20 4l-6 6M4 20l6-6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
     </button>
+    <button id="shot" title="Screenshot speichern" aria-label="Screenshot speichern">
+      <svg viewBox="0 0 24 24" width="17" height="17"><path d="M4 8h3l1.6-2.4h6.8L17 8h3v11H4z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><circle cx="12" cy="13.2" r="3.4" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>
+    </button>
   </div>
 
   <footer id="foot">
     <span id="stamp">Lade Daten …</span>
     <span>Daten: Energy-Charts (Fraunhofer ISE), SMARD.de (CC BY 4.0), Open-Meteo, © OpenStreetMap-Mitwirkende</span>
   </footer>
+</div>
+<div id="shotDialog" hidden>
+  <div class="dlg">
+    <img id="shotImg" alt="Screenshot der Karte">
+    <div class="hint">Auf dem Handy: Bild lange drücken, um es zu sichern.</div>
+    <div class="actions">
+      <button id="shotShare" hidden>Teilen</button>
+      <a id="shotSave" download>Herunterladen</a>
+      <button id="shotClose">Schließen</button>
+    </div>
+  </div>
 </div>
 <script src="static/app.js"></script>
 </body>

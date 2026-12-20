@@ -16,7 +16,7 @@ A live, animated map of Germany's electricity system, running as a Home Assistan
 - **Wind flow** as animated particles
 - **Power plants and wind turbines** as glowing dots – their brightness follows the current output of their category relative to installed capacity
 
-The UI is in German. Zoom with the mouse wheel, a double click or a pinch gesture, drag to pan, and use the buttons in the bottom right corner to zoom or reset the view.
+The UI is in German. Zoom with the mouse wheel, a double click or a pinch gesture, drag to pan, and use the buttons in the bottom right corner to zoom or reset the view. The camera button exports the current view, including the panels and a timestamp, as a PNG image.
 
 ## Installation
 
@@ -54,6 +54,8 @@ These are pushed through the Home Assistant REST API, so they are recreated a fe
 | Wind field | [Open-Meteo](https://open-meteo.com/) (free for non-commercial use) | hourly |
 | Plant locations | © OpenStreetMap contributors (ODbL) via Overpass API | every 30 days |
 | Borders | Natural Earth via `world-atlas`, German states via `datamaps` | static |
+
+Screenshots use a bundled copy of [html2canvas](https://html2canvas.hertzen.com) 1.4.1 (MIT), loaded only when the button is pressed.
 
 The Energy-Charts API allows 2 requests per minute; the backend queues all calls accordingly. Grid data is published per quarter hour, so "live" means 15-minute resolution. Per-plant output is not public – plant dots only show location and category.
 

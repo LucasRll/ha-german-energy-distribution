@@ -505,6 +505,73 @@
     $("zreset").disabled = true;
   }
 
+  // ------------------------------------------------------------ screenshot
+  let h2cPromise = null;
+  function loadHtml2canvas() {
+    if (window.html2canvas) return Promise.resolve();
+    h2cPromise = h2cPromise || new Promise((resolve, reject) => {
+      const sc = document.createElement("script");
+      sc.src = "static/vendor-html2canvas.min.js";
+      sc.onload = resolve;
+      sc.onerror = () => { h2cPromise = null; reject(new Error("html2canvas")); };
+      document.head.appendChild(sc);
+    });
+    return h2cPromise;
+  }
+
+  function shotName(d) {
+    const p = (n) => String(n).padStart(2, "0");
+    return `energiewende-${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}.png`;
+  }
+
+  let shotUrl = null, shotFile = null;
+  async function takeScreenshot() {
+    const btn = $("shot");
+    btn.classList.add("busy");
+    const now = new Date();
+    const stamp = $("stamp"), stampText = stamp.textContent;
+    stamp.textContent = now.toLocaleString("de-DE", {
+      weekday: "short", day: "2-digit", month: "2-digit", year: "numeric",
+      hour: "2-digit", minute: "2-digit", timeZone: "Europe/Berlin" }) + " Uhr  ·  " + stampText;
+    document.body.classList.add("capturing");
+    try {
+      await loadHtml2canvas();
+      const stage = $("stage");
+      const canvas = await window.html2canvas(stage, {
+        backgroundColor: "#0a0c0f",
+        scale: Math.min(window.devicePixelRatio || 1, 2),
+        logging: false,
+        width: stage.scrollWidth, height: stage.scrollHeight,
+        windowWidth: document.documentElement.clientWidth,
+        ignoreElements: (el) => el.id === "tools" || el.id === "shotDialog",
+      });
+      const blob = await new Promise((r) => canvas.toBlob(r, "image/png"));
+      if (shotUrl) URL.revokeObjectURL(shotUrl);
+      shotUrl = URL.createObjectURL(blob);
+      shotFile = new File([blob], shotName(now), { type: "image/png" });
+      $("shotImg").src = shotUrl;
+      $("shotSave").href = shotUrl;
+      $("shotSave").download = shotFile.name;
+      $("shotShare").hidden = !(navigator.canShare && navigator.canShare({ files: [shotFile] }));
+      $("shotDialog").hidden = false;
+    } catch (e) {
+      alert("Screenshot fehlgeschlagen: " + e.message);
+    } finally {
+      document.body.classList.remove("capturing");
+      stamp.textContent = stampText;
+      btn.classList.remove("busy");
+    }
+  }
+
+  function setupScreenshot() {
+    $("shot").addEventListener("click", takeScreenshot);
+    $("shotClose").addEventListener("click", () => { $("shotDialog").hidden = true; });
+    $("shotDialog").addEventListener("click", (e) => { if (e.target.id === "shotDialog") $("shotDialog").hidden = true; });
+    $("shotShare").addEventListener("click", async () => {
+      try { await navigator.share({ files: [shotFile], title: "Energiewende Live" }); } catch (e) { /* cancelled */ }
+    });
+  }
+
   // ---------------------------------------------------------------- panels
   function renderPanels() {
     const p = state.power;
@@ -646,6 +713,7 @@
     geo = await getJSON("static/geo.json");
     resize();
     setupZoom();
+    setupScreenshot();
     let rt;
     window.addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(resize, 200); });
     await poll();
