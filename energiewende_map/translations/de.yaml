@@ -1,0 +1,14 @@
+configuration:
+  publish_sensors:
+    name: Sensoren in Home Assistant anlegen
+    description: Erneuerbaren-Anteil, Verbrauch, Nettoexport, Börsenpreis, CO₂ und Netzfrequenz als sensor.energiewende_*
+  wind_layer:
+    name: Windströmung anzeigen
+    description: Lädt stündlich das Windfeld von Open-Meteo
+  show_plants:
+    name: Anlagen anzeigen
+    description: Standorte von Kraftwerken und Windrädern aus OpenStreetMap
+  plants_refresh_days:
+    name: Anlagen neu laden nach (Tagen)
+  log_level:
+    name: Log-Level

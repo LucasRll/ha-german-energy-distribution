@@ -1,0 +1,479 @@
+/* Energiewende Live – map frontend (no external dependencies). */
+(() => {
+  "use strict";
+
+  const GROUPS = [
+    { key: "wind_onshore", label: "Wind an Land", color: "#5b8def" },
+    { key: "wind_offshore", label: "Wind auf See", color: "#2c6fc2" },
+    { key: "solar", label: "Solar", color: "#f2c94c" },
+    { key: "biomass", label: "Biomasse", color: "#3fbf6a" },
+    { key: "hydro", label: "Wasserkraft", color: "#2ec4b6" },
+    { key: "gas", label: "Erdgas", color: "#f08a3c" },
+    { key: "coal", label: "Kohle", color: "#d64045" },
+    { key: "other", label: "Sonstige", color: "#8a8f98" },
+    { key: "storage", label: "Speicher", color: "#e86bb0" },
+  ];
+  const GROUP = Object.fromEntries(GROUPS.map((g) => [g.key, g]));
+
+  // inner point (at the border) and outer point (label) as [lon, lat]
+  const NEIGHBOURS = {
+    NO: { name: "Norwegen", a: [8.6, 54.2], b: [7.6, 56.9] },
+    DK: { name: "Dänemark", a: [9.4, 54.85], b: [9.9, 56.4] },
+    SE: { name: "Schweden", a: [10.9, 54.1], b: [12.9, 55.9] },
+    PL: { name: "Polen", a: [14.6, 52.5], b: [16.9, 52.9] },
+    CZ: { name: "Tschechien", a: [13.2, 50.4], b: [15.4, 49.8] },
+    AT: { name: "Österreich", a: [12.9, 47.8], b: [14.4, 47.2] },
+    CH: { name: "Schweiz", a: [8.4, 47.7], b: [8.0, 46.5] },
+    FR: { name: "Frankreich", a: [7.9, 48.6], b: [5.5, 48.0] },
+    LU: { name: "Luxemburg", a: [6.45, 49.75], b: [5.6, 49.25] },
+    BE: { name: "Belgien", a: [6.2, 50.6], b: [4.4, 50.8] },
+    NL: { name: "Niederlande", a: [6.8, 52.4], b: [4.8, 52.7] },
+  };
+
+  const CITIES = [
+    ["Hamburg", 9.99, 53.55], ["Bremen", 8.8, 53.08], ["Berlin", 13.4, 52.52],
+    ["Hannover", 9.73, 52.37], ["Magdeburg", 11.63, 52.13], ["Leipzig", 12.37, 51.34],
+    ["Dresden", 13.74, 51.05], ["Köln", 6.96, 50.94], ["Frankfurt", 8.68, 50.11],
+    ["Nürnberg", 11.08, 49.45], ["Stuttgart", 9.18, 48.78], ["München", 11.58, 48.14],
+  ];
+
+  const $ = (id) => document.getElementById(id);
+  const cv = { base: $("base"), plants: $("plants"), wind: $("wind"), fx: $("fx") };
+  const ctx = Object.fromEntries(Object.entries(cv).map(([k, c]) => [k, c.getContext("2d")]));
+
+  let geo = null, plants = null, state = null;
+  let W = 0, H = 0, DPR = 1, proj = null, FS = 1;
+  let plantLayers = {};       // key -> {crisp, glow, pts}
+  let particles = [];
+
+  const fmt = (v, d = 1) => (v == null || isNaN(v)) ? "–"
+    : Number(v).toLocaleString("de-DE", { minimumFractionDigits: d, maximumFractionDigits: d });
+  const hhmm = (t) => new Date(t * 1000).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Berlin" });
+
+  // ------------------------------------------------------------ projection
+  const KX = Math.cos((51.2 * Math.PI) / 180);
+  function makeProjection() {
+    const wide = W / DPR > 820;
+    const left = wide ? 230 * DPR : 0;
+    const right = wide ? 340 * DPR : 0;
+    const box = { lon0: 3.4, lon1: 17.6, lat0: 45.9, lat1: 57.4 };
+    const bw = (box.lon1 - box.lon0) * KX, bh = box.lat1 - box.lat0;
+    const aw = W - left - right, ah = H - 30 * DPR;
+    const s = Math.min(aw / bw, ah / bh);
+    const cx = left + aw / 2, cy = ah / 2 + 4 * DPR;
+    const lonC = (box.lon0 + box.lon1) / 2, latC = (box.lat0 + box.lat1) / 2;
+    return {
+      s,
+      p: (lon, lat) => [cx + (lon - lonC) * KX * s, cy - (lat - latC) * s],
+      inv: (x, y) => [(x - cx) / (KX * s) + lonC, latC - (y - cy) / s],
+    };
+  }
+
+  // -------------------------------------------------------------- base map
+  function ring(c, pts) {
+    pts.forEach(([lon, lat], i) => {
+      const [x, y] = proj.p(lon, lat);
+      i ? c.lineTo(x, y) : c.moveTo(x, y);
+    });
+  }
+
+  function drawBase() {
+    const c = ctx.base;
+    c.fillStyle = "#0a0c0f";
+    c.fillRect(0, 0, W, H);
+    if (!geo) return;
+    c.lineJoin = "round";
+    for (const country of geo.countries) {
+      if (country.de) continue;
+      c.beginPath();
+      country.rings.forEach((r) => ring(c, r));
+      c.fillStyle = "#14171b";
+      c.fill();
+      c.strokeStyle = "rgba(255,255,255,0.13)";
+      c.lineWidth = 0.8 * DPR;
+      c.stroke();
+    }
+    const de = geo.countries.find((x) => x.de);
+    if (de) {
+      c.beginPath();
+      de.rings.forEach((r) => ring(c, r));
+      c.fillStyle = "#1a1e23";
+      c.fill();
+      c.strokeStyle = "rgba(255,255,255,0.16)";
+      c.lineWidth = 0.7 * DPR;
+      c.beginPath();
+      geo.stateBorders.forEach((l) => ring(c, l));
+      c.stroke();
+      c.beginPath();
+      de.rings.forEach((r) => ring(c, r));
+      c.strokeStyle = "rgba(255,255,255,0.6)";
+      c.lineWidth = 1.2 * DPR;
+      c.stroke();
+    }
+  }
+
+  function drawCities(c) {
+    c.font = `600 ${11 * DPR * FS}px Inter, system-ui, sans-serif`;
+    c.textAlign = "center";
+    for (const [name, lon, lat] of CITIES) {
+      const [x, y] = proj.p(lon, lat);
+      c.fillStyle = "rgba(255,255,255,0.9)";
+      c.beginPath(); c.arc(x, y, 1.6 * DPR, 0, 7); c.fill();
+      c.lineWidth = 3 * DPR; c.strokeStyle = "rgba(10,12,15,0.85)";
+      c.strokeText(name, x, y - 5 * DPR);
+      c.fillText(name, x, y - 5 * DPR);
+    }
+  }
+
+  // ------------------------------------------------------------ plant dots
+  function buildPlantLayers() {
+    plantLayers = {};
+    if (!plants || !plants.groups) return;
+    const r = Math.max(0.5 * DPR, proj.s * 0.0085);
+    for (const g of GROUPS) {
+      const pts = (plants.groups[g.key] || []).map(([lon, lat]) => proj.p(lon, lat));
+      if (!pts.length) continue;
+      const crisp = document.createElement("canvas");
+      crisp.width = W; crisp.height = H;
+      const cc = crisp.getContext("2d");
+      cc.fillStyle = g.color;
+      cc.beginPath();
+      for (const [x, y] of pts) { cc.moveTo(x + r, y); cc.arc(x, y, r, 0, 6.283); }
+      cc.fill();
+      const glow = document.createElement("canvas");
+      glow.width = W; glow.height = H;
+      const gc = glow.getContext("2d");
+      gc.filter = `blur(${2.5 * DPR}px)`;
+      gc.drawImage(crisp, 0, 0);
+      plantLayers[g.key] = { crisp, glow, pts };
+    }
+  }
+
+  function capacityFactor(key) {
+    if (!state || !state.power) return 0.4;
+    const gen = state.power.groups_gw[key] || 0;
+    const inst = (state.installed_gw || {})[key] || 1;
+    return Math.max(0, Math.min(1, gen / inst));
+  }
+
+  let lastPlantDraw = 0;
+  function drawPlants(t) {
+    if (t - lastPlantDraw < 50) return; // ~20 fps is plenty
+    lastPlantDraw = t;
+    const c = ctx.plants;
+    c.clearRect(0, 0, W, H);
+    c.globalCompositeOperation = "lighter";
+    GROUPS.forEach((g, i) => {
+      const L = plantLayers[g.key];
+      if (!L) return;
+      const cf = capacityFactor(g.key);
+      // brightness follows how much of the installed capacity is producing
+      const pulse = 0.88 + 0.12 * Math.sin(t / 900 + i * 1.7);
+      const a = (0.14 + 0.86 * Math.pow(cf, 0.7)) * pulse;
+      c.globalAlpha = Math.min(1, a * 1.1);
+      c.drawImage(L.glow, 0, 0);
+      c.globalAlpha = Math.min(1, 0.3 + 0.8 * a);
+      c.drawImage(L.crisp, 0, 0);
+    });
+    c.globalAlpha = 1;
+    c.globalCompositeOperation = "source-over";
+  }
+
+  function sparkle(c) {
+    // a few random plants flash briefly, more often when they produce more
+    for (const g of GROUPS) {
+      const L = plantLayers[g.key];
+      if (!L) continue;
+      const n = Math.round(capacityFactor(g.key) * Math.min(6, L.pts.length / 300));
+      for (let i = 0; i < n; i++) {
+        if (Math.random() > 0.5) continue;
+        const [x, y] = L.pts[(Math.random() * L.pts.length) | 0];
+        const grd = c.createRadialGradient(x, y, 0, x, y, 7 * DPR);
+        grd.addColorStop(0, "rgba(255,255,255,0.9)");
+        grd.addColorStop(0.3, g.color + "aa");
+        grd.addColorStop(1, g.color + "00");
+        c.fillStyle = grd;
+        c.fillRect(x - 7 * DPR, y - 7 * DPR, 14 * DPR, 14 * DPR);
+      }
+    }
+  }
+
+  // ------------------------------------------------------------ wind field
+  function windAt(lon, lat) {
+    const w = state && state.wind;
+    if (!w) return null;
+    const fx = (lon - w.lon0) / w.step, fy = (lat - w.lat0) / w.step;
+    if (fx < 0 || fy < 0 || fx > w.cols - 1 || fy > w.rows - 1) return null;
+    const x0 = Math.floor(fx), y0 = Math.floor(fy);
+    const x1 = Math.min(x0 + 1, w.cols - 1), y1 = Math.min(y0 + 1, w.rows - 1);
+    const tx = fx - x0, ty = fy - y0;
+    const at = (arr, x, y) => arr[y * w.cols + x];
+    const bil = (arr) =>
+      at(arr, x0, y0) * (1 - tx) * (1 - ty) + at(arr, x1, y0) * tx * (1 - ty) +
+      at(arr, x0, y1) * (1 - tx) * ty + at(arr, x1, y1) * tx * ty;
+    return [bil(w.u), bil(w.v)];
+  }
+
+  function spawn(p) {
+    const w = state.wind;
+    const lon = w.lon0 + Math.random() * (w.cols - 1) * w.step;
+    const lat = w.lat0 + Math.random() * (w.rows - 1) * w.step;
+    [p.x, p.y] = proj.p(lon, lat);
+    p.age = 0;
+    p.life = 50 + Math.random() * 90;
+    return p;
+  }
+
+  function drawWind() {
+    const c = ctx.wind;
+    c.globalCompositeOperation = "destination-in";
+    c.fillStyle = "rgba(0,0,0,0.9)";
+    c.fillRect(0, 0, W, H);
+    c.globalCompositeOperation = "source-over";
+    if (!state || !state.wind) return;
+    const target = Math.round((W * H) / (DPR * DPR) / 450);
+    while (particles.length < target) particles.push(spawn({}));
+    particles.length = Math.min(particles.length, target);
+    const k = 0.18 * DPR;
+    const w = state.wind;
+    const buckets = [[], [], []];
+    for (const p of particles) {
+      const [lon, lat] = proj.inv(p.x, p.y);
+      const uv = windAt(lon, lat);
+      if (!uv || ++p.age > p.life) { spawn(p); continue; }
+      const nx = p.x + uv[0] * k, ny = p.y - uv[1] * k;
+      // fade out towards the edge of the wind grid so no hard rectangle shows
+      const edge = Math.min(lon - w.lon0, w.lon0 + (w.cols - 1) * w.step - lon,
+        lat - w.lat0, w.lat0 + (w.rows - 1) * w.step - lat);
+      const life = Math.min(p.age, p.life - p.age) / 12;
+      const f = Math.min(1, edge / 1.5, life);
+      buckets[f > 0.66 ? 2 : f > 0.33 ? 1 : 0].push(p.x, p.y, nx, ny);
+      p.x = nx; p.y = ny;
+    }
+    c.lineWidth = 0.9 * DPR;
+    buckets.forEach((seg, i) => {
+      c.beginPath();
+      for (let j = 0; j < seg.length; j += 4) { c.moveTo(seg[j], seg[j + 1]); c.lineTo(seg[j + 2], seg[j + 3]); }
+      c.strokeStyle = `rgba(220,230,255,${[0.08, 0.2, 0.34][i]})`;
+      c.stroke();
+    });
+  }
+
+  // ----------------------------------------------------------- border flows
+  function drawFlows(c, t) {
+    const flows = state && state.flows && state.flows.flows_gw;
+    c.font = `700 ${11 * DPR * FS}px Inter, system-ui, sans-serif`;
+    c.textAlign = "center";
+    for (const [key, n] of Object.entries(NEIGHBOURS)) {
+      const v = flows ? flows[key] : null;
+      const A = proj.p(...n.a), B = proj.p(...n.b);
+      const mag = Math.abs(v || 0);
+      const active = v != null && mag >= 0.05;
+      if (active) {
+        const w = (1.2 + Math.min(mag, 6) * 1.1) * DPR;
+        c.lineCap = "round";
+        c.setLineDash([]);
+        c.strokeStyle = "rgba(255,255,255,0.10)";
+        c.lineWidth = w + 8 * DPR;
+        c.beginPath(); c.moveTo(...A); c.lineTo(...B); c.stroke();
+        c.strokeStyle = "rgba(255,255,255,0.35)";
+        c.lineWidth = w;
+        c.stroke();
+        // moving dashes: export = away from Germany, import = towards Germany
+        const dir = v < 0 ? 1 : -1;
+        c.setLineDash([3 * DPR, 9 * DPR]);
+        c.lineDashOffset = -dir * ((t / 1000) * (18 + mag * 6) * DPR);
+        c.strokeStyle = "rgba(255,255,255,0.95)";
+        c.lineWidth = Math.max(1.5 * DPR, w * 0.7);
+        c.stroke();
+        c.setLineDash([]);
+      } else {
+        c.setLineDash([2 * DPR, 4 * DPR]);
+        c.strokeStyle = "rgba(255,255,255,0.18)";
+        c.lineWidth = 1 * DPR;
+        c.beginPath(); c.moveTo(...A); c.lineTo(...B); c.stroke();
+        c.setLineDash([]);
+      }
+      const above = B[1] < A[1];
+      const ty = above ? B[1] - 18 * DPR * FS : B[1] + 14 * DPR * FS;
+      const sub = v == null ? "keine Daten" : !active ? "kein Stromfluss"
+        : `${v < 0 ? "Export" : "Import"} ${fmt(mag)} GW`;
+      c.lineWidth = 3 * DPR; c.strokeStyle = "rgba(10,12,15,0.85)";
+      c.font = `700 ${11 * DPR * FS}px Inter, system-ui, sans-serif`;
+      c.strokeText(n.name, B[0], ty); c.fillStyle = "#fff"; c.fillText(n.name, B[0], ty);
+      c.font = `500 ${10 * DPR * FS}px Inter, system-ui, sans-serif`;
+      c.strokeText(sub, B[0], ty + 12 * DPR * FS); c.fillStyle = "#c9ced6"; c.fillText(sub, B[0], ty + 12 * DPR * FS);
+    }
+  }
+
+  // ------------------------------------------------------------- main loop
+  function frame(t) {
+    drawPlants(t);
+    drawWind();
+    const c = ctx.fx;
+    c.clearRect(0, 0, W, H);
+    sparkle(c);
+    drawFlows(c, t);
+    drawCities(c);
+    requestAnimationFrame(frame);
+  }
+
+  function resize() {
+    DPR = Math.min(window.devicePixelRatio || 1, 2);
+    const r = cv.base.getBoundingClientRect();
+    W = Math.round(r.width * DPR); H = Math.round(r.height * DPR);
+    for (const c of Object.values(cv)) { c.width = W; c.height = H; }
+    proj = makeProjection();
+    FS = Math.max(0.72, Math.min(1, W / DPR / 1100));
+    particles = [];
+    drawBase();
+    buildPlantLayers();
+    drawPriceChart();
+  }
+
+  // ---------------------------------------------------------------- panels
+  function renderPanels() {
+    const p = state.power;
+    if (p) {
+      $("ren").textContent = fmt(p.renewable_share_load);
+      $("load").textContent = fmt(p.load_gw);
+      const exp = p.net_export_gw;
+      $("netLabel").textContent = exp >= 0 ? "Nettoexport" : "Nettoimport";
+      $("net").textContent = fmt(Math.abs(exp));
+      $("co2").textContent = p.co2_g_per_kwh == null ? "–" : `≈ ${p.co2_g_per_kwh}`;
+      renderMix(p);
+    }
+    const pr = state.price;
+    if (pr && pr.current) {
+      $("price").textContent = fmt(pr.current.ct_per_kwh, 2);
+      $("priceSlot").textContent = `${hhmm(pr.current.start)}–${hhmm(pr.current.end)} Uhr`;
+    }
+    if (pr && pr.cheapest) {
+      const ch = pr.cheapest;
+      $("cheapest").textContent =
+        `Am günstigsten ${ch.day}: ${hhmm(ch.start)}–${hhmm(ch.end)} mit ${fmt(ch.ct_per_kwh, 2)} ct/kWh.`;
+    }
+    if (state.frequency) $("freq").textContent = fmt(state.frequency.hz, 3);
+    const parts = [];
+    if (p) parts.push(`Strommix ${hhmm(p.timestamp)}`);
+    if (state.flows) parts.push(`Grenzflüsse ${hhmm(state.flows.timestamp)}`);
+    if (state.frequency) parts.push(`Frequenz ${hhmm(state.frequency.timestamp)}`);
+    const errs = Object.keys(state.errors || {});
+    $("stamp").textContent = (parts.length ? "Stand: " + parts.join(" · ") : "Warte auf Daten …")
+      + (errs.length ? `  ·  ⚠ nicht erreichbar: ${errs.join(", ")}` : "");
+    drawPriceChart();
+  }
+
+  function renderMix(p) {
+    const exp = p.net_export_gw;
+    const max = Math.max(p.generation_gw, p.load_gw, p.load_gw + exp, p.generation_gw - exp) || 1;
+    const pct = (x) => `${(x / max) * 100}%`;
+    let off = 0, html = "";
+    for (const g of GROUPS) {
+      const v = p.groups_gw[g.key] || 0;
+      html += `<div class="row"><span class="sw" style="background:${g.color}"></span><span>${g.label}</span>
+        <span class="bar"><i style="left:${pct(off)};width:${pct(v)};background:${g.color}"></i></span>
+        <span class="val">${fmt(v)} GW</span></div>`;
+      off += v;
+    }
+    const lbl = exp >= 0 ? "Nettoexport" : "Nettoimport";
+    const start = exp >= 0 ? p.load_gw : p.generation_gw;
+    html += `<div class="row"><span class="sw hatch"></span><span>${lbl}</span>
+      <span class="bar"><i class="hatch" style="left:${pct(start)};width:${pct(Math.abs(exp))}"></i></span>
+      <span class="val">${fmt(Math.abs(exp))} GW</span></div>`;
+    html += `<div class="row total"><span class="sw" style="background:#fff"></span><span>Verbrauch</span>
+      <span class="bar"><i style="left:0;width:${pct(p.load_gw)};background:#fff"></i></span>
+      <span class="val">${fmt(p.load_gw)} GW</span></div>`;
+    $("mix").innerHTML = html;
+  }
+
+  function drawPriceChart() {
+    const canvas = $("priceChart");
+    const pr = state && state.price;
+    const cw = canvas.clientWidth;
+    if (!cw) return;
+    const dpr = DPR || 1;
+    canvas.width = cw * dpr; canvas.height = 110 * dpr;
+    const c = canvas.getContext("2d");
+    c.scale(dpr, dpr);
+    c.clearRect(0, 0, cw, 110);
+    if (!pr || !pr.series.length) return;
+    const series = pr.series.filter((s) => s[1] != null);
+    if (!series.length) return;
+    const dayStart = (() => {
+      const d = new Date(series[0][0] * 1000);
+      const s = new Date(d.toLocaleString("en-US", { timeZone: "Europe/Berlin" }));
+      return series[0][0] - (s.getHours() * 3600 + s.getMinutes() * 60);
+    })();
+    const span = 2 * 86400;
+    const vals = series.map((s) => s[1]);
+    const vmax = Math.max(10, Math.ceil(Math.max(...vals) / 10) * 10);
+    const vmin = Math.min(0, Math.floor(Math.min(...vals) / 10) * 10);
+    const L = 22, R = cw - 4, T = 14, B = 92;
+    const X = (t) => L + ((t - dayStart) / span) * (R - L);
+    const Y = (v) => B - ((v - vmin) / (vmax - vmin)) * (B - T);
+    c.font = "9px Inter, system-ui, sans-serif";
+    c.fillStyle = "#8b939e";
+    c.textAlign = "right";
+    for (let v = vmin; v <= vmax; v += vmax > 40 ? 20 : 10) {
+      c.fillText(String(v), L - 4, Y(v) + 3);
+      c.fillStyle = "rgba(255,255,255,0.06)"; c.fillRect(L, Y(v), R - L, 1); c.fillStyle = "#8b939e";
+    }
+    const now = Date.now() / 1000;
+    const bw = Math.max(1, ((pr.step / span) * (R - L)) - 0.6);
+    for (const [t, v] of series) {
+      const tomorrow = t >= dayStart + 86400;
+      c.fillStyle = tomorrow ? "rgba(255,255,255,0.92)" : t + pr.step < now ? "rgba(255,255,255,0.28)" : "rgba(255,255,255,0.6)";
+      const y0 = Y(0), y1 = Y(v);
+      c.fillRect(X(t), Math.min(y0, y1), bw, Math.abs(y1 - y0) || 1);
+    }
+    c.textAlign = "left";
+    c.fillStyle = "#8b939e";
+    c.fillText("0:00", X(dayStart), 104);
+    c.fillText("12:00", X(dayStart + 43200) - 10, 104);
+    c.fillText("0:00", X(dayStart + 86400), 104);
+    c.fillText("12:00", X(dayStart + 129600) - 10, 104);
+    // "Jetzt" marker and "Morgen" divider
+    const xn = X(now);
+    c.fillStyle = "#fff"; c.fillRect(xn, T - 2, 1, B - T + 2);
+    c.font = "600 9px Inter, system-ui, sans-serif";
+    c.fillStyle = "#0b0d10"; c.fillRect(xn - 14, 1, 28, 12);
+    c.strokeStyle = "#fff"; c.strokeRect(xn - 14 + 0.5, 1.5, 27, 11);
+    c.fillStyle = "#fff"; c.textAlign = "center"; c.fillText("Jetzt", xn, 10);
+    const xm = X(dayStart + 86400);
+    c.fillStyle = "rgba(255,255,255,0.4)"; c.fillRect(xm, T - 2, 1, B - T + 2);
+    c.fillStyle = "#fff"; c.textAlign = "left"; c.fillText("Morgen", xm + 4, 10);
+  }
+
+  // ------------------------------------------------------------------ data
+  async function getJSON(url) {
+    const r = await fetch(url, { cache: "no-store" });
+    if (!r.ok) throw new Error(r.status);
+    return r.json();
+  }
+
+  async function poll() {
+    try {
+      state = await getJSON("api/state");
+      renderPanels();
+      if (!plants || !plants.fetched_at) {
+        const pl = await getJSON("api/plants");
+        if (pl.fetched_at) { plants = pl; buildPlantLayers(); }
+      }
+    } catch (e) {
+      $("stamp").textContent = "⚠ Keine Verbindung zum Add-on-Backend";
+    }
+  }
+
+  async function init() {
+    geo = await getJSON("static/geo.json");
+    resize();
+    let rt;
+    window.addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(resize, 200); });
+    await poll();
+    setInterval(poll, 60000);
+    requestAnimationFrame(frame);
+  }
+
+  init();
+})();

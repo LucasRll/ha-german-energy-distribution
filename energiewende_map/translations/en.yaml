@@ -1,0 +1,14 @@
+configuration:
+  publish_sensors:
+    name: Publish sensors to Home Assistant
+    description: Renewable share, load, net export, day-ahead price, CO₂ and grid frequency as sensor.energiewende_*
+  wind_layer:
+    name: Show wind flow
+    description: Fetches the wind field from Open-Meteo once per hour
+  show_plants:
+    name: Show power plants
+    description: Plant and wind turbine locations from OpenStreetMap
+  plants_refresh_days:
+    name: Refresh plant locations after (days)
+  log_level:
+    name: Log level

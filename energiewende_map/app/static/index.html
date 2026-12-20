@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Energiewende Live</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="static/style.css">
+</head>
+<body>
+<div id="stage">
+  <canvas id="base"></canvas>
+  <canvas id="plants"></canvas>
+  <canvas id="wind"></canvas>
+  <canvas id="fx"></canvas>
+
+  <aside id="left" class="panel">
+    <div class="kicker">Gerade decken erneuerbare Energien</div>
+    <div class="hero"><span id="ren">–</span><small>%</small></div>
+    <div class="sub">des Stromverbrauchs</div>
+    <dl>
+      <dt>Verbrauch</dt><dd><b id="load">–</b> GW</dd>
+      <dt id="netLabel">Nettoexport</dt><dd><b id="net">–</b> GW</dd>
+      <dt>Börsenstrompreis</dt><dd><b id="price">–</b> ct/kWh<span class="note" id="priceSlot"></span></dd>
+      <dt>CO₂ je kWh</dt><dd><b id="co2">–</b> g<span class="note">Schätzung aus dem Strommix</span></dd>
+      <dt>Netzfrequenz</dt><dd><b id="freq">–</b> Hz<span class="note">Soll: 50 Hz</span></dd>
+    </dl>
+  </aside>
+
+  <aside id="right" class="panel">
+    <h2>Woher der Strom kommt<br>und wohin er geht</h2>
+    <div id="mix"></div>
+    <h3>Börsenstrompreis heute und morgen</h3>
+    <canvas id="priceChart" height="110"></canvas>
+    <div class="note" id="cheapest"></div>
+  </aside>
+
+  <footer id="foot">
+    <span id="stamp">Lade Daten …</span>
+    <span>Daten: Energy-Charts (Fraunhofer ISE), SMARD.de (CC BY 4.0), Open-Meteo, © OpenStreetMap-Mitwirkende</span>
+  </footer>
+</div>
+<script src="static/app.js"></script>
+</body>
+</html>
