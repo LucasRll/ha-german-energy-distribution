@@ -16,7 +16,7 @@ A live, animated map of Germany's electricity system, running as a Home Assistan
 - **Wind flow** as animated particles
 - **Power plants and wind turbines** as glowing dots – their brightness follows the current output of their category relative to installed capacity
 
-The UI is in German.
+The UI is in German. Zoom with the mouse wheel, a double click or a pinch gesture, drag to pan, and use the buttons in the bottom right corner to zoom or reset the view.
 
 ## Installation
 

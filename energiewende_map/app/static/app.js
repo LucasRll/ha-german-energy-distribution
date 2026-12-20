@@ -44,6 +44,12 @@
   let geo = null, plants = null, state = null, plantsVersion = null;
   let W = 0, H = 0, DPR = 1, proj = null, FS = 1;
   let plantLayers = {};       // key -> {crisp, glow, pts}
+  // zoom/pan: screen = baseProjection * z + (tx, ty)
+  let view = { z: 1, tx: 0, ty: 0 };
+  let renderedView = { z: 1, tx: 0, ty: 0 }; // view the cached layers were drawn at
+  let baseProj = null;
+  const baseBuf = document.createElement("canvas");
+  const MAX_ZOOM = 12;
   let particles = [];
 
   const fmt = (v, d = 1) => (v == null || isNaN(v)) ? "–"
@@ -69,6 +75,22 @@
     };
   }
 
+  function applyView() {
+    const b = baseProj, { z, tx, ty } = view;
+    proj = {
+      s: b.s * z,
+      s0: b.s,
+      p: (lon, lat) => { const [x, y] = b.p(lon, lat); return [x * z + tx, y * z + ty]; },
+      inv: (x, y) => b.inv((x - tx) / z, (y - ty) / z),
+    };
+  }
+
+  // transform that maps a layer rendered at renderedView onto the current view
+  function layerTransform(c) {
+    const k = view.z / renderedView.z;
+    c.setTransform(k, 0, 0, k, view.tx - renderedView.tx * k, view.ty - renderedView.ty * k);
+  }
+
   // -------------------------------------------------------------- base map
   function ring(c, pts) {
     pts.forEach(([lon, lat], i) => {
@@ -77,8 +99,19 @@
     });
   }
 
-  function drawBase() {
+  function blitBase() {
     const c = ctx.base;
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    c.fillStyle = "#0a0c0f";
+    c.fillRect(0, 0, W, H);
+    layerTransform(c);
+    c.drawImage(baseBuf, 0, 0);
+    c.setTransform(1, 0, 0, 1, 0, 0);
+  }
+
+  function drawBase() {
+    baseBuf.width = W; baseBuf.height = H;
+    const c = baseBuf.getContext("2d");
     c.fillStyle = "#0a0c0f";
     c.fillRect(0, 0, W, H);
     if (!geo) return;
@@ -112,7 +145,7 @@
     }
     // let distant countries sink softly into the background
     const [gx, gy] = proj.p(10.4, 51.2);
-    const r0 = proj.s * 6, r1 = proj.s * 12;
+    const r0 = proj.s0 * 6 * view.z, r1 = proj.s0 * 12 * view.z;
     const vg = c.createRadialGradient(gx, gy, r0, gx, gy, r1);
     vg.addColorStop(0, "rgba(10,12,15,0)");
     vg.addColorStop(1, "rgba(10,12,15,1)");
@@ -137,7 +170,7 @@
   function buildPlantLayers() {
     plantLayers = {};
     if (!plants || !plants.groups) return;
-    const r = Math.max(0.5 * DPR, proj.s * 0.0085);
+    const r = Math.max(0.5 * DPR, proj.s0 * 0.0085 * Math.sqrt(view.z));
     for (const g of GROUPS) {
       const pts = (plants.groups[g.key] || []).map(([lon, lat]) => proj.p(lon, lat));
       if (!pts.length) continue;
@@ -169,7 +202,9 @@
     if (t - lastPlantDraw < 50) return; // ~20 fps is plenty
     lastPlantDraw = t;
     const c = ctx.plants;
+    c.setTransform(1, 0, 0, 1, 0, 0);
     c.clearRect(0, 0, W, H);
+    layerTransform(c);
     c.globalCompositeOperation = "lighter";
     GROUPS.forEach((g, i) => {
       const L = plantLayers[g.key];
@@ -185,6 +220,7 @@
     });
     c.globalAlpha = 1;
     c.globalCompositeOperation = "source-over";
+    c.setTransform(1, 0, 0, 1, 0, 0);
   }
 
   function sparkle(c) {
@@ -195,7 +231,10 @@
       const n = Math.round(capacityFactor(g.key) * Math.min(6, L.pts.length / 300));
       for (let i = 0; i < n; i++) {
         if (Math.random() > 0.5) continue;
-        const [x, y] = L.pts[(Math.random() * L.pts.length) | 0];
+        const [px, py] = L.pts[(Math.random() * L.pts.length) | 0];
+        const k = view.z / renderedView.z;
+        const x = px * k + view.tx - renderedView.tx * k, y = py * k + view.ty - renderedView.ty * k;
+        if (x < 0 || y < 0 || x > W || y > H) continue;
         const grd = c.createRadialGradient(x, y, 0, x, y, 7 * DPR);
         grd.addColorStop(0, "rgba(255,255,255,0.9)");
         grd.addColorStop(0.3, g.color + "aa");
@@ -224,11 +263,15 @@
 
   const TRAIL = 10; // positions kept per particle
 
+  function windRect() {
+    const [x0, y1] = proj.p(DE_BOX.lon0 - 1.2, DE_BOX.lat0 - 1);
+    const [x1, y0] = proj.p(DE_BOX.lon1 + 1.2, DE_BOX.lat1 + 1);
+    return [Math.max(0, x0), Math.max(0, y0), Math.min(W, x1), Math.min(H, y1)];
+  }
+
   function spawn(p) {
-    const lon = DE_BOX.lon0 - 1.2 + Math.random() * (DE_BOX.lon1 - DE_BOX.lon0 + 2.4);
-    const lat = DE_BOX.lat0 - 1 + Math.random() * (DE_BOX.lat1 - DE_BOX.lat0 + 2);
-    const [x, y] = proj.p(lon, lat);
-    p.trail = [x, y];
+    const [x0, y0, x1, y1] = windRect();
+    p.trail = [x0 + Math.random() * Math.max(0, x1 - x0), y0 + Math.random() * Math.max(0, y1 - y0)];
     p.age = 0;
     p.life = 60 + Math.random() * 90;
     return p;
@@ -242,9 +285,8 @@
     c.clearRect(0, 0, W, H);
     if (!state || !state.wind) return;
     const w = state.wind;
-    const [bx0, by1] = proj.p(DE_BOX.lon0 - 1.2, DE_BOX.lat0 - 1);
-    const [bx1, by0] = proj.p(DE_BOX.lon1 + 1.2, DE_BOX.lat1 + 1);
-    const target = Math.round(((bx1 - bx0) * (by1 - by0)) / (DPR * DPR) / 220);
+    const [bx0, by0, bx1, by1] = windRect();
+    const target = Math.round((Math.max(0, bx1 - bx0) * Math.max(0, by1 - by0)) / (DPR * DPR) / 220);
     while (particles.length < target) particles.push(spawn({}));
     particles.length = Math.min(particles.length, target);
     const k = 0.18 * DPR;
@@ -357,12 +399,110 @@
     const r = cv.base.getBoundingClientRect();
     W = Math.round(r.width * DPR); H = Math.round(r.height * DPR);
     for (const c of Object.values(cv)) { c.width = W; c.height = H; }
-    proj = makeProjection();
+    baseProj = makeProjection();
+    view = { z: 1, tx: 0, ty: 0 };
+    applyView();
     FS = Math.max(0.72, Math.min(1, W / DPR / 1100));
     particles = [];
+    rerender();
+    drawPriceChart();
+  }
+
+  // ------------------------------------------------------------ zoom & pan
+  function rerender() {
+    renderedView = { ...view };
     drawBase();
     buildPlantLayers();
-    drawPriceChart();
+    blitBase();
+    lastPlantDraw = 0;
+  }
+
+  let rerenderTimer = null;
+  function setView(z, tx, ty) {
+    z = Math.max(1, Math.min(MAX_ZOOM, z));
+    // keep the map covering the screen
+    tx = Math.min(0, Math.max(W - W * z, tx));
+    ty = Math.min(0, Math.max(H - H * z, ty));
+    const old = view;
+    if (z === old.z && tx === old.tx && ty === old.ty) return;
+    view = { z, tx, ty };
+    applyView();
+    // move live wind trails along with the map
+    const k = z / old.z;
+    for (const p of particles) {
+      for (let j = 0; j < p.trail.length; j += 2) {
+        p.trail[j] = (p.trail[j] - old.tx) * k + tx;
+        p.trail[j + 1] = (p.trail[j + 1] - old.ty) * k + ty;
+      }
+    }
+    blitBase();
+    lastPlantDraw = 0;
+    cv.fx.style.touchAction = z > 1 ? "none" : "pan-y";
+    $("zreset").disabled = z === 1;
+    clearTimeout(rerenderTimer);
+    rerenderTimer = setTimeout(rerender, 220); // sharp redraw once the gesture pauses
+  }
+
+  function zoomAt(sx, sy, factor) {
+    const z = Math.max(1, Math.min(MAX_ZOOM, view.z * factor));
+    const f = z / view.z;
+    setView(z, sx - (sx - view.tx) * f, sy - (sy - view.ty) * f);
+  }
+
+  function setupZoom() {
+    const el = cv.fx;
+    el.style.touchAction = "pan-y";
+    const pos = (e) => { const r = el.getBoundingClientRect(); return [(e.clientX - r.left) * DPR, (e.clientY - r.top) * DPR]; };
+    el.addEventListener("wheel", (e) => {
+      e.preventDefault();
+      const [x, y] = pos(e);
+      const dy = e.deltaMode === 1 ? e.deltaY * 33 : e.deltaY;
+      zoomAt(x, y, Math.exp(-dy * 0.0016));
+    }, { passive: false });
+    el.addEventListener("dblclick", (e) => { const [x, y] = pos(e); zoomAt(x, y, 2); });
+
+    const pointers = new Map();
+    let last = null; // {x, y, d}
+    const gesture = () => {
+      const pts = [...pointers.values()];
+      const x = pts.reduce((a, p) => a + p[0], 0) / pts.length;
+      const y = pts.reduce((a, p) => a + p[1], 0) / pts.length;
+      const d = pts.length > 1 ? Math.hypot(pts[0][0] - pts[1][0], pts[0][1] - pts[1][1]) : 0;
+      return { x, y, d };
+    };
+    el.addEventListener("pointerdown", (e) => {
+      pointers.set(e.pointerId, pos(e));
+      el.setPointerCapture(e.pointerId);
+      last = gesture();
+      el.style.cursor = "grabbing";
+    });
+    el.addEventListener("pointermove", (e) => {
+      if (!pointers.has(e.pointerId)) return;
+      pointers.set(e.pointerId, pos(e));
+      const g = gesture();
+      if (pointers.size > 1 && last.d > 0 && g.d > 0) {
+        const f = g.d / last.d;
+        const z = Math.max(1, Math.min(MAX_ZOOM, view.z * f));
+        const k = z / view.z;
+        setView(z, g.x - (last.x - view.tx) * k, g.y - (last.y - view.ty) * k);
+      } else if (pointers.size === 1) {
+        setView(view.z, view.tx + g.x - last.x, view.ty + g.y - last.y);
+      }
+      last = g;
+    });
+    const up = (e) => {
+      pointers.delete(e.pointerId);
+      last = pointers.size ? gesture() : null;
+      if (!pointers.size) el.style.cursor = "";
+    };
+    el.addEventListener("pointerup", up);
+    el.addEventListener("pointercancel", up);
+
+    const centre = () => [W / 2, H / 2];
+    $("zin").addEventListener("click", () => zoomAt(...centre(), 1.6));
+    $("zout").addEventListener("click", () => zoomAt(...centre(), 1 / 1.6));
+    $("zreset").addEventListener("click", () => setView(1, 0, 0));
+    $("zreset").disabled = true;
   }
 
   // ---------------------------------------------------------------- panels
@@ -505,6 +645,7 @@
   async function init() {
     geo = await getJSON("static/geo.json");
     resize();
+    setupZoom();
     let rt;
     window.addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(resize, 200); });
     await poll();

@@ -47,6 +47,21 @@ h3 { font-size: 11px; margin: 14px 0 6px; font-weight: 600; }
 .row.total { border-top: 1px solid var(--line); margin-top: 4px; padding-top: 4px; height: 22px; font-weight: 600; }
 .hatch { background: repeating-linear-gradient(135deg, #ddd 0 2px, transparent 2px 4px); }
 
+#tools {
+  position: absolute; right: 16px; bottom: 34px;
+  display: flex; flex-direction: column; gap: 6px; z-index: 5;
+}
+#tools button {
+  width: 34px; height: 34px; border-radius: 8px;
+  background: var(--panel); color: var(--text);
+  border: 1px solid var(--line); font: 600 18px/1 Inter, system-ui, sans-serif;
+  display: grid; place-items: center; cursor: pointer; padding: 0;
+  backdrop-filter: blur(6px);
+}
+#tools button:hover { border-color: rgba(255,255,255,0.3); }
+#tools button:disabled { opacity: 0.35; cursor: default; }
+#fx { cursor: grab; }
+
 #priceChart { width: 100%; display: block; }
 
 #foot {
@@ -64,5 +79,6 @@ h3 { font-size: 11px; margin: 14px 0 6px; font-weight: 600; }
   }
   #stage::before { content: ""; display: block; height: min(100vw, 120vw); }
   .panel { position: static; width: auto !important; margin: 10px 12px; }
+  #tools { top: calc(min(100vw, 120vw) - 128px); bottom: auto; right: 10px; }
   #foot { position: static; flex-direction: column; padding: 0 12px 12px; }
 }

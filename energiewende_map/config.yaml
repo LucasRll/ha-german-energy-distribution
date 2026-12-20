@@ -1,5 +1,5 @@
 name: Energiewende Map
-version: "0.2.2"
+version: "0.3.0"
 slug: energiewende_map
 description: Live map of Germany's power generation, cross-border flows, prices and wind
 url: https://github.com/LucasRll/ha-german-energy-distribution
