@@ -110,6 +110,14 @@
       c.lineWidth = 1.2 * DPR;
       c.stroke();
     }
+    // let distant countries sink softly into the background
+    const [gx, gy] = proj.p(10.4, 51.2);
+    const r0 = proj.s * 6, r1 = proj.s * 12;
+    const vg = c.createRadialGradient(gx, gy, r0, gx, gy, r1);
+    vg.addColorStop(0, "rgba(10,12,15,0)");
+    vg.addColorStop(1, "rgba(10,12,15,1)");
+    c.fillStyle = vg;
+    c.fillRect(0, 0, W, H);
   }
 
   function drawCities(c) {
@@ -216,8 +224,8 @@
 
   function spawn(p) {
     const w = state.wind;
-    const lon = w.lon0 + Math.random() * (w.cols - 1) * w.step;
-    const lat = w.lat0 + Math.random() * (w.rows - 1) * w.step;
+    const lon = DE_BOX.lon0 - 1.2 + Math.random() * (DE_BOX.lon1 - DE_BOX.lon0 + 2.4);
+    const lat = DE_BOX.lat0 - 1 + Math.random() * (DE_BOX.lat1 - DE_BOX.lat0 + 2);
     [p.x, p.y] = proj.p(lon, lat);
     p.age = 0;
     p.life = 50 + Math.random() * 90;
@@ -231,32 +239,45 @@
     c.fillRect(0, 0, W, H);
     c.globalCompositeOperation = "source-over";
     if (!state || !state.wind) return;
-    const target = Math.round((W * H) / (DPR * DPR) / 450);
+    const [bx0, by1] = proj.p(DE_BOX.lon0 - 1.2, DE_BOX.lat0 - 1);
+    const [bx1, by0] = proj.p(DE_BOX.lon1 + 1.2, DE_BOX.lat1 + 1);
+    const target = Math.round(((bx1 - bx0) * (by1 - by0)) / (DPR * DPR) / 220);
     while (particles.length < target) particles.push(spawn({}));
     particles.length = Math.min(particles.length, target);
     const k = 0.18 * DPR;
     const w = state.wind;
-    const buckets = [[], [], []];
+    const LEVELS = 6;
+    const buckets = Array.from({ length: LEVELS }, () => []);
     for (const p of particles) {
       const [lon, lat] = proj.inv(p.x, p.y);
       const uv = windAt(lon, lat);
       if (!uv || ++p.age > p.life) { spawn(p); continue; }
       const nx = p.x + uv[0] * k, ny = p.y - uv[1] * k;
-      // fade out towards the edge of the wind grid so no hard rectangle shows
-      const edge = Math.min(lon - w.lon0, w.lon0 + (w.cols - 1) * w.step - lon,
-        lat - w.lat0, w.lat0 + (w.rows - 1) * w.step - lat);
-      const life = Math.min(p.age, p.life - p.age) / 12;
-      const f = Math.min(1, edge / 1.5, life);
-      buckets[f > 0.66 ? 2 : f > 0.33 ? 1 : 0].push(p.x, p.y, nx, ny);
+      const f = Math.min(windFade(lon, lat, w), Math.min(p.age, p.life - p.age) / 12);
+      if (f > 0.02) buckets[Math.min(LEVELS - 1, Math.floor(f * LEVELS))].push(p.x, p.y, nx, ny);
       p.x = nx; p.y = ny;
     }
     c.lineWidth = 0.9 * DPR;
     buckets.forEach((seg, i) => {
+      if (!seg.length) return;
       c.beginPath();
       for (let j = 0; j < seg.length; j += 4) { c.moveTo(seg[j], seg[j + 1]); c.lineTo(seg[j + 2], seg[j + 3]); }
-      c.strokeStyle = `rgba(220,230,255,${[0.08, 0.2, 0.34][i]})`;
+      c.strokeStyle = `rgba(220,230,255,${(0.32 * (i + 0.5)) / LEVELS})`;
       c.stroke();
     });
+  }
+
+  // Wind is strongest over Germany and fades out softly towards the
+  // surrounding countries, long before the edge of the wind grid is reached.
+  const DE_BOX = { lon0: 5.9, lon1: 15.0, lat0: 47.3, lat1: 55.1 };
+  const smooth = (x) => { x = Math.max(0, Math.min(1, x)); return x * x * (3 - 2 * x); };
+  function windFade(lon, lat, w) {
+    const dx = Math.max(DE_BOX.lon0 - lon, 0, lon - DE_BOX.lon1) * KX;
+    const dy = Math.max(DE_BOX.lat0 - lat, 0, lat - DE_BOX.lat1);
+    const outside = smooth(1 - Math.hypot(dx, dy) / 1.1);
+    const edge = Math.min(lon - w.lon0, w.lon0 + (w.cols - 1) * w.step - lon,
+      lat - w.lat0, w.lat0 + (w.rows - 1) * w.step - lat);
+    return Math.min(outside, smooth(edge / 1.0));
   }
 
   // ----------------------------------------------------------- border flows
